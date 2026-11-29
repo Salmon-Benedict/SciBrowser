@@ -28,7 +28,11 @@ Implemented:
 - **Problems** pane: pulls open issues (`gh issue list`) from every active project,
   each with a Claude-assigned 1-5 difficulty score. Labels/descriptions are truncated
   to 5 words for scannability; full text is in Problem Details or the big-pane "Open"
-  action.
+  action. A checkbox marks a problem complete (persisted, survives refresh); the inline
+  trash icon dismisses it locally (persisted dismiss list — doesn't touch the GitHub
+  issue, just keeps it from reappearing on refresh); right-click → "Send to PR" sends
+  that problem's verified solution straight to PR without going through the Solutions
+  pane.
 - **Solutions** pane, scoped per-problem: candidates from three sources — Claude's own
   auto-batch, one more on request with optional steering, or the user's own write-up
   via a scratch doc. A checkbox per solution gates "Send to PR".

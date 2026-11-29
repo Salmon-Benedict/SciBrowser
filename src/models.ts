@@ -6,6 +6,7 @@ export interface Problem {
   url: string;
   difficulty?: number;
   rationale?: string;
+  completed?: boolean;
 }
 
 export type SolutionSource = 'auto' | 'asked' | 'user';

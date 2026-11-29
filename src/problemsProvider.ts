@@ -9,6 +9,9 @@ export class ProblemItem extends vscode.TreeItem {
     this.description = `${problem.repo} · ${difficulty}`;
     this.tooltip = problem.rationale ?? problem.body.slice(0, 200);
     this.contextValue = 'sciBrowserProblem';
+    this.checkboxState = problem.completed
+      ? vscode.TreeItemCheckboxState.Checked
+      : vscode.TreeItemCheckboxState.Unchecked;
     this.command = {
       command: 'sciBrowser.openProblemBig',
       title: 'Open',
@@ -34,6 +37,22 @@ export class ProblemsSummaryProvider implements vscode.TreeDataProvider<ProblemI
         ? new ProblemItem(problem)
         : i
     );
+    this._onDidChangeTreeData.fire(undefined);
+  }
+
+  setCompleted(repo: string, number: number, completed: boolean): void {
+    const item = this.items.find(i => i.problem.repo === repo && i.problem.number === number);
+    if (item) {
+      item.problem.completed = completed;
+      item.checkboxState = completed
+        ? vscode.TreeItemCheckboxState.Checked
+        : vscode.TreeItemCheckboxState.Unchecked;
+      this._onDidChangeTreeData.fire(undefined);
+    }
+  }
+
+  removeProblem(repo: string, number: number): void {
+    this.items = this.items.filter(i => !(i.problem.repo === repo && i.problem.number === number));
     this._onDidChangeTreeData.fire(undefined);
   }
 

@@ -27,6 +27,7 @@ const GH_BIN = resolveBin('gh');
 const GIT_BIN = resolveBin('git');
 
 const PROJECTS_KEY = 'sciBrowser.projects';
+const DISMISSED_PROBLEMS_KEY = 'sciBrowser.dismissedProblems';
 // Seed allowlist: just the project/issue this MVP was built and validated
 // against. "Sci Browser — plan.md" has the full plan for growing this list.
 const DEFAULT_PROJECTS: ProjectEntry[] = [
@@ -70,6 +71,16 @@ export function activate(context: vscode.ExtensionContext): void {
   async function saveProjects(projects: ProjectEntry[]): Promise<void> {
     await context.globalState.update(PROJECTS_KEY, projects);
     projectsProvider.setProjects(projects);
+  }
+
+  function getDismissedProblems(): Set<string> {
+    return new Set(context.globalState.get<string[]>(DISMISSED_PROBLEMS_KEY, []));
+  }
+
+  async function dismissProblem(problem: Problem): Promise<void> {
+    const dismissed = getDismissedProblems();
+    dismissed.add(problemKey(problem));
+    await context.globalState.update(DISMISSED_PROBLEMS_KEY, [...dismissed]);
   }
 
   function solutionsFor(problem: Problem): Solution[] {
@@ -151,6 +162,16 @@ export function activate(context: vscode.ExtensionContext): void {
     void saveProjects(projectsProvider.getProjects()).then(() => refreshProblems());
   });
 
+  problemsView.onDidChangeCheckboxState(e => {
+    for (const [item, state] of e.items) {
+      problemsProvider.setCompleted(
+        item.problem.repo,
+        item.problem.number,
+        state === vscode.TreeItemCheckboxState.Checked
+      );
+    }
+  });
+
   problemsView.onDidChangeSelection(e => {
     const item = e.selection[0];
     if (item) {
@@ -193,13 +214,15 @@ export function activate(context: vscode.ExtensionContext): void {
       })
     );
 
-    const problems = problemLists.flat();
-    // preserve any existing triage result across a refresh
+    const dismissed = getDismissedProblems();
+    const problems = problemLists.flat().filter(p => !dismissed.has(problemKey(p)));
+    // preserve any existing triage result and completed flag across a refresh
     for (const problem of problems) {
       const existing = problemsProvider.getItems().find(i => problemKey(i.problem) === problemKey(problem));
       if (existing) {
         problem.difficulty = existing.problem.difficulty;
         problem.rationale = existing.problem.rationale;
+        problem.completed = existing.problem.completed;
       }
     }
 
@@ -268,6 +291,32 @@ export function activate(context: vscode.ExtensionContext): void {
         );
       } catch (err) {
         reportError('copy problem reference failed', err);
+      }
+    }),
+
+    // Hides the problem locally (persisted dismiss list) — does not touch the
+    // GitHub issue itself. A later refresh re-pulls open issues from GitHub,
+    // so the dismiss list keeps it from reappearing.
+    vscode.commands.registerCommand('sciBrowser.deleteProblem', async (item?: ProblemItem) => {
+      const problem = item?.problem ?? selectedProblem;
+      if (!problem) {
+        return;
+      }
+      await dismissProblem(problem);
+      problemsProvider.removeProblem(problem.repo, problem.number);
+      solutionsByProblem.delete(problemKey(problem));
+
+      if (selectedProblem && problemKey(selectedProblem) === problemKey(problem)) {
+        const next = problemsProvider.getItems()[0]?.problem;
+        selectedProblem = next;
+        if (next) {
+          problemDetails.show(`${next.repo} #${next.number}: ${next.title}`, next.body);
+          solutionsProvider.setSolutions(solutionsFor(next));
+        } else {
+          problemDetails.clear();
+          solutionsProvider.setSolutions([]);
+        }
+        solutionDetails.clear();
       }
     }),
 
@@ -419,10 +468,27 @@ export function activate(context: vscode.ExtensionContext): void {
       }
     }),
 
-    vscode.commands.registerCommand('sciBrowser.sendToPR', async (item?: SolutionItem) => {
-      const problem = selectedProblem;
-      const solution = item?.solution ?? (problem && solutionsFor(problem).find(s => s.verified));
+    // Reachable from either pane: a ProblemItem (Problems pane) resolves to
+    // that problem's own verified solution, a SolutionItem (Solutions pane)
+    // is used directly, and no item (command palette) falls back to
+    // whichever problem is currently selected.
+    vscode.commands.registerCommand('sciBrowser.sendToPR', async (item?: ProblemItem | SolutionItem) => {
+      let problem: Problem | undefined;
+      let solution: Solution | undefined;
+
+      if (item instanceof ProblemItem) {
+        problem = item.problem;
+        solution = solutionsFor(problem).find(s => s.verified);
+      } else if (item instanceof SolutionItem) {
+        problem = selectedProblem;
+        solution = item.solution;
+      } else {
+        problem = selectedProblem;
+        solution = problem && solutionsFor(problem).find(s => s.verified);
+      }
+
       if (!problem || !solution) {
+        vscode.window.showErrorMessage('Sci Browser: no verified solution to send to PR for this problem.');
         return;
       }
       if (!solution.verified) {
