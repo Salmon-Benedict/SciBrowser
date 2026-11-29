@@ -1,7 +1,9 @@
 import { execFile } from 'child_process';
 import { promisify } from 'util';
+import { resolveBin } from './binResolver';
 
 const execFileAsync = promisify(execFile);
+export const CLAUDE_BIN = resolveBin('claude');
 
 export interface TriageResult {
   difficulty: number;
@@ -64,7 +66,7 @@ export async function triageIssue(issueText: string): Promise<TriageResult> {
     '(1 = trivial/lint-level, 5 = very hard/deep algorithmic).\n\n' + issueText;
 
   const { stdout } = await execFileAsync(
-    'claude',
+    CLAUDE_BIN,
     ['-p', prompt, '--output-format', 'json', '--json-schema', TRIAGE_SCHEMA],
     { maxBuffer: 10 * 1024 * 1024 }
   );
@@ -81,7 +83,7 @@ export async function proposeSolutions(problemText: string): Promise<ProposedSol
     '— do not write final code.\n\n' + problemText;
 
   const { stdout } = await execFileAsync(
-    'claude',
+    CLAUDE_BIN,
     ['-p', prompt, '--output-format', 'json', '--json-schema', SOLUTIONS_SCHEMA],
     { maxBuffer: 10 * 1024 * 1024 }
   );
@@ -107,7 +109,7 @@ export async function proposeOneSolution(
     'final code.\n\n' + problemText;
 
   const { stdout } = await execFileAsync(
-    'claude',
+    CLAUDE_BIN,
     ['-p', prompt, '--output-format', 'json', '--json-schema', SINGLE_SOLUTION_SCHEMA],
     { maxBuffer: 10 * 1024 * 1024 }
   );

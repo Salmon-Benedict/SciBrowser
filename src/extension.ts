@@ -7,13 +7,16 @@ import { execFile } from 'child_process';
 import { promisify } from 'util';
 
 import { fetchIssue } from './githubClient';
-import { triageIssue, proposeSolutions, proposeOneSolution } from './claudeClient';
+import { triageIssue, proposeSolutions, proposeOneSolution, CLAUDE_BIN } from './claudeClient';
 import { Problem, Solution } from './models';
 import { ProblemsSummaryProvider, ProblemItem } from './problemsProvider';
 import { SolutionsSummaryProvider, SolutionItem } from './solutionsProvider';
 import { DetailsViewProvider } from './detailsView';
+import { resolveBin } from './binResolver';
 
 const execFileAsync = promisify(execFile);
+const GH_BIN = resolveBin('gh');
+const GIT_BIN = resolveBin('git');
 
 // MVP: one hardcoded project/issue. See "Sci Browser — plan.md" for the phased
 // plan to generalize this into a real allowlist + multi-issue pull.
@@ -21,6 +24,16 @@ const REPO = 'sympy/sympy';
 const ISSUE_NUMBER = 31365;
 
 export function activate(context: vscode.ExtensionContext): void {
+  const output = vscode.window.createOutputChannel('Sci Browser');
+  context.subscriptions.push(output);
+  output.appendLine(`Sci Browser activating. gh=${GH_BIN} git=${GIT_BIN} claude=${CLAUDE_BIN}`);
+
+  function reportError(prefix: string, err: unknown): void {
+    output.appendLine(`${prefix}: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`);
+    output.show(true);
+    vscode.window.showErrorMessage(`Sci Browser: ${prefix} — ${String(err)}`);
+  }
+
   const problemsProvider = new ProblemsSummaryProvider();
   const problemDetails = new DetailsViewProvider();
   const solutionsProvider = new SolutionsSummaryProvider();
@@ -102,7 +115,7 @@ export function activate(context: vscode.ExtensionContext): void {
         currentProblem = problem;
         problemsProvider.updateProblem(problem);
       } catch (err) {
-        vscode.window.showErrorMessage(`Sci Browser: triage failed — ${String(err)}`);
+        reportError('triage failed', err);
       }
     }),
 
@@ -126,7 +139,7 @@ export function activate(context: vscode.ExtensionContext): void {
         solutionsProvider.setSolutions(currentSolutions);
         solutionDetails.show(newOnes[0].title, newOnes[0].details);
       } catch (err) {
-        vscode.window.showErrorMessage(`Sci Browser: propose solutions failed — ${String(err)}`);
+        reportError('propose solutions failed', err);
       }
     }),
 
@@ -157,7 +170,7 @@ export function activate(context: vscode.ExtensionContext): void {
         solutionsProvider.setSolutions(currentSolutions);
         solutionDetails.show(newOne.title, newOne.details);
       } catch (err) {
-        vscode.window.showErrorMessage(`Sci Browser: ask Claude for a solution failed — ${String(err)}`);
+        reportError('ask Claude for a solution failed', err);
       }
     }),
 
@@ -225,7 +238,7 @@ export function activate(context: vscode.ExtensionContext): void {
       try {
         await workOnSolution(currentProblem, solution);
       } catch (err) {
-        vscode.window.showErrorMessage(`Sci Browser: work on solution failed — ${String(err)}`);
+        reportError('work on solution failed', err);
       }
     }),
 
@@ -243,14 +256,12 @@ export function activate(context: vscode.ExtensionContext): void {
       try {
         await sendToPR(currentProblem, solution);
       } catch (err) {
-        vscode.window.showErrorMessage(`Sci Browser: send to PR failed — ${String(err)}`);
+        reportError('send to PR failed', err);
       }
     })
   );
 
-  refreshProblems().catch(err =>
-    vscode.window.showErrorMessage(`Sci Browser: failed to load problem — ${String(err)}`)
-  );
+  refreshProblems().catch(err => reportError('failed to load problem', err));
 }
 
 function cacheDir(): string {
@@ -269,7 +280,7 @@ async function ensureBaseClone(repo: string): Promise<string> {
   const dest = repoCachePath(repo);
   if (!fs.existsSync(dest)) {
     await fs.promises.mkdir(path.dirname(dest), { recursive: true });
-    await execFileAsync('gh', ['repo', 'clone', repo, dest]);
+    await execFileAsync(GH_BIN, ['repo', 'clone', repo, dest]);
   }
   return dest;
 }
@@ -280,7 +291,7 @@ async function workOnSolution(problem: Problem, solution: Solution): Promise<voi
   const branch = `sci-browser/issue-${problem.number}`;
 
   if (!fs.existsSync(wt)) {
-    await execFileAsync('git', ['worktree', 'add', '-b', branch, wt], { cwd: base });
+    await execFileAsync(GIT_BIN, ['worktree', 'add', '-b', branch, wt], { cwd: base });
   }
 
   // Problem/solution text (untrusted, external content) is written to a file
@@ -313,9 +324,9 @@ async function sendToPR(problem: Problem, solution: Solution): Promise<void> {
     throw new Error('No worktree found — run "Work on Solution" first.');
   }
 
-  await execFileAsync('git', ['push', '-u', 'origin', branch], { cwd: wt });
+  await execFileAsync(GIT_BIN, ['push', '-u', 'origin', branch], { cwd: wt });
   await execFileAsync(
-    'gh',
+    GH_BIN,
     [
       'pr', 'create',
       '--repo', REPO,
