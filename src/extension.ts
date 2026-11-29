@@ -11,7 +11,7 @@ import { triageIssue, proposeSolutions, proposeOneSolution, CLAUDE_BIN } from '.
 import { Problem, Solution } from './models';
 import { ProblemsSummaryProvider, ProblemItem } from './problemsProvider';
 import { SolutionsSummaryProvider, SolutionItem } from './solutionsProvider';
-import { DetailsViewProvider } from './detailsView';
+import { DetailsViewProvider, openBigDetailsPane } from './detailsView';
 import { resolveBin } from './binResolver';
 
 const execFileAsync = promisify(execFile);
@@ -100,6 +100,26 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(
     vscode.commands.registerCommand('sciBrowser.refreshProblems', async () => {
       await refreshProblems();
+    }),
+
+    // Bound as each ProblemItem/SolutionItem's `command`, so VS Code invokes
+    // it per the user's "List: Open Mode" setting (workbench.list.openMode;
+    // default singleClick, set to doubleClick for literal double-click-to-
+    // open). Also reachable via the inline "Open" icon on each row.
+    vscode.commands.registerCommand('sciBrowser.openProblemBig', (item?: ProblemItem) => {
+      const problem = item?.problem ?? currentProblem;
+      if (!problem) {
+        return;
+      }
+      openBigDetailsPane(`#${problem.number}: ${problem.title}`, problem.body);
+    }),
+
+    vscode.commands.registerCommand('sciBrowser.openSolutionBig', (item?: SolutionItem) => {
+      const solution = item?.solution ?? currentSolutions[0];
+      if (!solution) {
+        return;
+      }
+      openBigDetailsPane(solution.title, `${solution.summary}\n\n${solution.details}`);
     }),
 
     vscode.commands.registerCommand('sciBrowser.triageProblem', async (item?: ProblemItem) => {

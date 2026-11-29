@@ -55,6 +55,16 @@
         "icon": "$(refresh)"
       },
       {
+        "command": "sciBrowser.openProblemBig",
+        "title": "Sci Browser: Open Problem (big pane)",
+        "icon": "$(link-external)"
+      },
+      {
+        "command": "sciBrowser.openSolutionBig",
+        "title": "Sci Browser: Open Solution (big pane)",
+        "icon": "$(link-external)"
+      },
+      {
         "command": "sciBrowser.triageProblem",
         "title": "Sci Browser: Triage Problem (score difficulty)"
       },
@@ -85,9 +95,11 @@
     ],
     "menus": {
       "view/item/context": [
+        { "command": "sciBrowser.openProblemBig", "when": "view == sciBrowserProblemsSummary", "group": "inline" },
         { "command": "sciBrowser.triageProblem", "when": "view == sciBrowserProblemsSummary" },
         { "command": "sciBrowser.proposeSolutions", "when": "view == sciBrowserProblemsSummary" },
         { "command": "sciBrowser.askClaudeForSolution", "when": "view == sciBrowserProblemsSummary" },
+        { "command": "sciBrowser.openSolutionBig", "when": "view == sciBrowserSolutionsSummary", "group": "inline" },
         { "command": "sciBrowser.workOnSolution", "when": "view == sciBrowserSolutionsSummary" },
         { "command": "sciBrowser.sendToPR", "when": "view == sciBrowserSolutionsSummary" }
       ],

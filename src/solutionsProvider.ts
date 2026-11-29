@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import { Solution } from './models';
+import { truncateWords } from './utils';
 
 const SOURCE_ICON: Record<Solution['source'], string> = {
   auto: 'lightbulb',
@@ -9,13 +10,18 @@ const SOURCE_ICON: Record<Solution['source'], string> = {
 
 export class SolutionItem extends vscode.TreeItem {
   constructor(public readonly solution: Solution) {
-    super(solution.title, vscode.TreeItemCollapsibleState.None);
-    this.description = solution.summary;
+    super(truncateWords(solution.title), vscode.TreeItemCollapsibleState.None);
+    this.description = truncateWords(solution.summary);
     this.iconPath = new vscode.ThemeIcon(SOURCE_ICON[solution.source]);
     this.checkboxState = solution.verified
       ? vscode.TreeItemCheckboxState.Checked
       : vscode.TreeItemCheckboxState.Unchecked;
     this.contextValue = 'sciBrowserSolution';
+    this.command = {
+      command: 'sciBrowser.openSolutionBig',
+      title: 'Open',
+      arguments: [this]
+    };
   }
 }
 

@@ -1,12 +1,18 @@
 import * as vscode from 'vscode';
 import { Problem } from './models';
+import { truncateWords } from './utils';
 
 export class ProblemItem extends vscode.TreeItem {
   constructor(public readonly problem: Problem) {
-    super(`#${problem.number}: ${problem.title}`, vscode.TreeItemCollapsibleState.None);
+    super(`#${problem.number}: ${truncateWords(problem.title)}`, vscode.TreeItemCollapsibleState.None);
     this.description = problem.difficulty ? `difficulty ${problem.difficulty}/5` : 'not triaged';
     this.tooltip = problem.rationale ?? problem.body.slice(0, 200);
     this.contextValue = 'sciBrowserProblem';
+    this.command = {
+      command: 'sciBrowser.openProblemBig',
+      title: 'Open',
+      arguments: [this]
+    };
   }
 }
 
