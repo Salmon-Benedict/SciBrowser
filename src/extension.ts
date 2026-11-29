@@ -234,6 +234,26 @@ export function activate(context: vscode.ExtensionContext): void {
       openBigDetailsPane(`${problem.repo} #${problem.number}: ${problem.title}`, problem.body);
     }),
 
+    // Writes the problem to a stable file and copies "@<path>" to the
+    // clipboard, so it can be pasted into ANY running `claude` terminal
+    // (Claude Code reads an @-referenced file's content into context) —
+    // not just the one "Work on Solution" opens.
+    vscode.commands.registerCommand('sciBrowser.copyProblemReference', async (item?: ProblemItem) => {
+      const problem = item?.problem ?? selectedProblem;
+      if (!problem) {
+        return;
+      }
+      try {
+        const refPath = await writeProblemReferenceFile(problem);
+        await vscode.env.clipboard.writeText(`@${refPath}`);
+        vscode.window.showInformationMessage(
+          `Sci Browser: copied @-reference for ${problem.repo}#${problem.number} — paste into any Claude terminal.`
+        );
+      } catch (err) {
+        reportError('copy problem reference failed', err);
+      }
+    }),
+
     vscode.commands.registerCommand('sciBrowser.openSolutionBig', (item?: SolutionItem) => {
       const solution = item?.solution ?? (selectedProblem && solutionsFor(selectedProblem)[0]);
       if (!solution) {
@@ -415,6 +435,24 @@ function repoCachePath(repo: string): string {
 
 function worktreePath(repo: string, issueNumber: number): string {
   return path.join(cacheDir(), 'worktrees', `${repo.replace('/', '__')}-issue-${issueNumber}`);
+}
+
+function problemReferencePath(problem: Problem): string {
+  return path.join(cacheDir(), 'problems', `${problem.repo.replace('/', '__')}-issue-${problem.number}.md`);
+}
+
+/** Writes (or rewrites) the stable file that `@`-references point at. */
+async function writeProblemReferenceFile(problem: Problem): Promise<string> {
+  const refPath = problemReferencePath(problem);
+  await fs.promises.mkdir(path.dirname(refPath), { recursive: true });
+  const triage = problem.difficulty
+    ? `\n## Sci Browser triage\n\nDifficulty: ${problem.difficulty}/5\n${problem.rationale ?? ''}\n`
+    : '';
+  await fs.promises.writeFile(
+    refPath,
+    `# ${problem.repo} issue #${problem.number}\n\n${problem.title}\n\n${problem.body}\n${triage}`
+  );
+  return refPath;
 }
 
 async function ensureBaseClone(repo: string): Promise<string> {

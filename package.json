@@ -2,7 +2,7 @@
   "name": "sci-browser",
   "displayName": "Sci Browser",
   "description": "Triage, fix, and PR open-source scientific-software issues with Claude Code",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "publisher": "stewart-breier",
   "repository": {
     "type": "git",
@@ -74,6 +74,11 @@
         "icon": "$(link-external)"
       },
       {
+        "command": "sciBrowser.copyProblemReference",
+        "title": "Sci Browser: Copy Problem Reference (for a Claude terminal)",
+        "icon": "$(copy)"
+      },
+      {
         "command": "sciBrowser.openSolutionBig",
         "title": "Sci Browser: Open Solution (big pane)",
         "icon": "$(link-external)"
@@ -111,6 +116,7 @@
       "view/item/context": [
         { "command": "sciBrowser.removeProject", "when": "view == sciBrowserProjects", "group": "inline" },
         { "command": "sciBrowser.openProblemBig", "when": "view == sciBrowserProblemsSummary", "group": "inline" },
+        { "command": "sciBrowser.copyProblemReference", "when": "view == sciBrowserProblemsSummary", "group": "inline" },
         { "command": "sciBrowser.triageProblem", "when": "view == sciBrowserProblemsSummary" },
         { "command": "sciBrowser.proposeSolutions", "when": "view == sciBrowserProblemsSummary" },
         { "command": "sciBrowser.askClaudeForSolution", "when": "view == sciBrowserProblemsSummary" },
