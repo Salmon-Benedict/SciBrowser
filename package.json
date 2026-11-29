@@ -2,7 +2,7 @@
   "name": "sci-browser",
   "displayName": "Sci Browser",
   "description": "Triage, fix, and PR open-source scientific-software issues with Claude Code",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "publisher": "stewart-breier",
   "repository": {
     "type": "git",

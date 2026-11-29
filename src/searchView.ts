@@ -37,19 +37,19 @@ export class SearchViewProvider implements vscode.WebviewViewProvider {
   }
 
   private html(): string {
-    const nonce = `${Date.now()}${Math.random().toString(36).slice(2)}`;
     return `<!DOCTYPE html>
 <html>
 <head>
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}';">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline';">
 </head>
-<body style="font-family: var(--vscode-font-family); padding: 4px 10px;">
+<body style="font-family: var(--vscode-font-family); color: var(--vscode-foreground); padding: 4px 10px;">
   <input id="q" type="text" placeholder="Search GitHub repos…"
-    style="width: 100%; box-sizing: border-box; margin-bottom: 6px;" />
-  <button id="go">Search</button>
+    style="width: 100%; box-sizing: border-box; margin-bottom: 6px; background: var(--vscode-input-background); color: var(--vscode-input-foreground); border: 1px solid var(--vscode-input-border, var(--vscode-widget-border)); padding: 4px;" />
+  <button id="go" style="background: var(--vscode-button-background); color: var(--vscode-button-foreground); border: none; padding: 4px 10px; cursor: pointer;">Search</button>
   <div id="status" style="margin-top: 6px; opacity: 0.8;"></div>
   <div id="results"></div>
-  <script nonce="${nonce}">
+  <script>
+  try {
     const vscodeApi = acquireVsCodeApi();
     const q = document.getElementById('q');
     const go = document.getElementById('go');
@@ -108,6 +108,12 @@ export class SearchViewProvider implements vscode.WebviewViewProvider {
         status.textContent = 'Error: ' + msg.message;
       }
     });
+
+    status.textContent = 'Ready.';
+  } catch (e) {
+    document.body.innerHTML = '<div style="color: var(--vscode-errorForeground, red);">Sci Browser Search page failed to load: '
+      + String(e && e.message ? e.message : e) + '</div>';
+  }
   </script>
 </body>
 </html>`;
