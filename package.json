@@ -3,6 +3,11 @@
   "displayName": "Sci Browser",
   "description": "Triage, fix, and PR open-source scientific-software issues with Claude Code",
   "version": "0.0.1",
+  "publisher": "stewart-breier",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Salmon-Benedict/SciBrowser.git"
+  },
   "private": true,
   "license": "MIT",
   "engines": {
@@ -96,11 +101,13 @@
   },
   "scripts": {
     "compile": "tsc -p ./",
-    "watch": "tsc -watch -p ./"
+    "watch": "tsc -watch -p ./",
+    "package": "rm -rf out && npm run compile && vsce package"
   },
   "devDependencies": {
     "@types/vscode": "^1.85.0",
     "@types/node": "^20.0.0",
-    "typescript": "^5.4.0"
+    "typescript": "^5.4.0",
+    "@vscode/vsce": "^3.2.1"
   }
 }
