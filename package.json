@@ -1,0 +1,106 @@
+{
+  "name": "sci-browser",
+  "displayName": "Sci Browser",
+  "description": "Triage, fix, and PR open-source scientific-software issues with Claude Code",
+  "version": "0.0.1",
+  "private": true,
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": ["Other"],
+  "activationEvents": [],
+  "main": "./out/extension.js",
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "sciBrowser",
+          "title": "Sci Browser",
+          "icon": "resources/icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "sciBrowser": [
+        {
+          "id": "sciBrowserProblemsSummary",
+          "name": "Problems"
+        },
+        {
+          "id": "sciBrowserProblemDetails",
+          "name": "Problem Details",
+          "type": "webview"
+        },
+        {
+          "id": "sciBrowserSolutionsSummary",
+          "name": "Solutions"
+        },
+        {
+          "id": "sciBrowserSolutionDetails",
+          "name": "Solution Details",
+          "type": "webview"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "sciBrowser.refreshProblems",
+        "title": "Sci Browser: Refresh Problems",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "sciBrowser.triageProblem",
+        "title": "Sci Browser: Triage Problem (score difficulty)"
+      },
+      {
+        "command": "sciBrowser.proposeSolutions",
+        "title": "Sci Browser: Propose Solutions (auto)"
+      },
+      {
+        "command": "sciBrowser.askClaudeForSolution",
+        "title": "Sci Browser: Ask Claude for a Solution"
+      },
+      {
+        "command": "sciBrowser.addOwnSolution",
+        "title": "Sci Browser: Add My Own Solution"
+      },
+      {
+        "command": "sciBrowser.submitOwnSolution",
+        "title": "Sci Browser: Submit My Solution"
+      },
+      {
+        "command": "sciBrowser.workOnSolution",
+        "title": "Sci Browser: Work on Solution"
+      },
+      {
+        "command": "sciBrowser.sendToPR",
+        "title": "Sci Browser: Send to PR"
+      }
+    ],
+    "menus": {
+      "view/item/context": [
+        { "command": "sciBrowser.triageProblem", "when": "view == sciBrowserProblemsSummary" },
+        { "command": "sciBrowser.proposeSolutions", "when": "view == sciBrowserProblemsSummary" },
+        { "command": "sciBrowser.askClaudeForSolution", "when": "view == sciBrowserProblemsSummary" },
+        { "command": "sciBrowser.workOnSolution", "when": "view == sciBrowserSolutionsSummary" },
+        { "command": "sciBrowser.sendToPR", "when": "view == sciBrowserSolutionsSummary" }
+      ],
+      "view/title": [
+        { "command": "sciBrowser.refreshProblems", "when": "view == sciBrowserProblemsSummary", "group": "navigation" },
+        { "command": "sciBrowser.proposeSolutions", "when": "view == sciBrowserSolutionsSummary", "group": "navigation" },
+        { "command": "sciBrowser.askClaudeForSolution", "when": "view == sciBrowserSolutionsSummary", "group": "navigation" },
+        { "command": "sciBrowser.addOwnSolution", "when": "view == sciBrowserSolutionsSummary", "group": "navigation" }
+      ]
+    }
+  },
+  "scripts": {
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./"
+  },
+  "devDependencies": {
+    "@types/vscode": "^1.85.0",
+    "@types/node": "^20.0.0",
+    "typescript": "^5.4.0"
+  }
+}
