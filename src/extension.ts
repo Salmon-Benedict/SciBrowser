@@ -6,12 +6,12 @@ import * as crypto from 'crypto';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
 
-import { fetchIssue, fetchOpenIssues, searchRepos } from './githubClient';
+import { fetchIssue, fetchOpenIssues, searchCandidateRepos } from './githubClient';
 import {
   triageIssue,
   proposeSolutions,
   proposeOneSolution,
-  validateProject,
+  filterScientificRepos,
   CLAUDE_BIN
 } from './claudeClient';
 import { Problem, Solution, ProjectEntry, RepoSearchResult } from './models';
@@ -95,22 +95,39 @@ export function activate(context: vscode.ExtensionContext): void {
   });
 
   const searchView = new SearchViewProvider(
-    query => searchRepos(query),
+    async (query: string) => {
+      const raw = await searchCandidateRepos(query);
+      if (raw.length === 0) {
+        return [];
+      }
+      let matches: { fullName: string; note: string }[];
+      try {
+        matches = await filterScientificRepos(query, raw);
+      } catch (err) {
+        output.appendLine(`filterScientificRepos failed, showing unfiltered results: ${String(err)}`);
+        return raw; // fail open rather than show nothing
+      }
+      return matches
+        .map((m): RepoSearchResult | undefined => {
+          const orig = raw.find(r => r.fullName === m.fullName);
+          return orig ? { ...orig, note: m.note } : undefined;
+        })
+        .filter((r): r is RepoSearchResult => r !== undefined);
+    },
     async (result: RepoSearchResult) => {
       const projects = getProjects();
       if (projects.some(p => p.repo === result.fullName)) {
         throw new Error('Already in the project list.');
       }
-      let description = result.description || '(no description)';
-      try {
-        const validation = await validateProject(result.fullName, result.description);
-        description = validation.note;
-      } catch (err) {
-        output.appendLine(`validateProject failed for ${result.fullName}: ${String(err)}`);
-      }
+      const description = result.note ?? result.description ?? '(no description)';
       const updated = projects.concat([{ repo: result.fullName, description, active: true }]);
       await saveProjects(updated);
       await refreshProblems();
+    },
+    (result: RepoSearchResult) => {
+      const body = [result.description || '(no description)', result.note ? `\nFit note: ${result.note}` : '']
+        .join('\n');
+      openBigDetailsPane(`${result.fullName} (${result.stars}★)`, body);
     }
   );
 

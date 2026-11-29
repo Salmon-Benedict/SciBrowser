@@ -30,4 +30,6 @@ export interface RepoSearchResult {
   fullName: string;
   description: string;
   stars: number;
+  /** Claude's one-sentence note on why/how this fits the scientific-software theme. */
+  note?: string;
 }

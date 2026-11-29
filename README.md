@@ -17,8 +17,14 @@ Implemented:
 - **Projects** pane: a persisted (`globalState`), checkbox-driven allowlist. Seeded
   with `sympy/sympy`. Toggling a checkbox includes/excludes that project's issues from
   the Problems pane. Inline trash icon removes a project.
-- **Search** pane: interactive webview — search GitHub repos (`gh search repos`), get
-  a short Claude-written fit note per result (`validateProject`), add to the allowlist.
+- **Search** pane: interactive webview. Fans a query out across several
+  science-flavored variants (`gh search repos`), merges the results, and has Claude
+  filter the pool down to ones that plausibly fit the open-source-scientific-software
+  theme (`filterScientificRepos`), each with a one-sentence fit note. A bare "lisp"
+  search, for example, returns Lisp tutorials/interpreters with no filtering, but
+  surfaces real scientific-computing repos (`cl-sci`, `bld-ode`, ...) once filtered.
+  Clicking a result opens its full description + fit note in a big pane; a separate
+  button adds it to the allowlist.
 - **Problems** pane: pulls open issues (`gh issue list`) from every active project,
   each with a Claude-assigned 1-5 difficulty score. Labels/descriptions are truncated
   to 5 words for scannability; full text is in Problem Details or the big-pane "Open"

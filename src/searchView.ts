@@ -10,7 +10,8 @@ import { RepoSearchResult } from './models';
 export class SearchViewProvider implements vscode.WebviewViewProvider {
   constructor(
     private readonly onSearch: (query: string) => Promise<RepoSearchResult[]>,
-    private readonly onAdd: (result: RepoSearchResult) => Promise<void>
+    private readonly onAdd: (result: RepoSearchResult) => Promise<void>,
+    private readonly onOpen: (result: RepoSearchResult) => void
   ) {}
 
   resolveWebviewView(webviewView: vscode.WebviewView): void {
@@ -32,6 +33,8 @@ export class SearchViewProvider implements vscode.WebviewViewProvider {
         } catch (err) {
           webviewView.webview.postMessage({ type: 'error', message: String(err) });
         }
+      } else if (msg.type === 'open' && msg.result) {
+        this.onOpen(msg.result);
       }
     });
   }
@@ -74,24 +77,29 @@ export class SearchViewProvider implements vscode.WebviewViewProvider {
     window.addEventListener('message', event => {
       const msg = event.data;
       if (msg.type === 'results') {
-        status.textContent = msg.results.length + ' result(s)';
+        status.textContent = msg.results.length + ' scientific project(s) found. Click a row for the full description.';
         results.innerHTML = '';
         for (const r of msg.results) {
           const row = document.createElement('div');
           row.style.margin = '6px 0';
           row.style.borderBottom = '1px solid var(--vscode-widget-border)';
           row.style.paddingBottom = '6px';
+          row.style.cursor = 'pointer';
+          row.addEventListener('click', () => {
+            vscodeApi.postMessage({ type: 'open', result: r });
+          });
 
           const title = document.createElement('div');
           title.innerHTML = '<strong>' + esc(r.fullName) + '</strong> (' + Number(r.stars) + ' ★)';
 
           const desc = document.createElement('div');
           desc.style.opacity = '0.85';
-          desc.textContent = r.description || '(no description)';
+          desc.textContent = r.note || r.description || '(no description)';
 
           const btn = document.createElement('button');
           btn.textContent = 'Add to project list';
-          btn.addEventListener('click', () => {
+          btn.addEventListener('click', e => {
+            e.stopPropagation();
             btn.disabled = true;
             btn.textContent = 'Adding…';
             vscodeApi.postMessage({ type: 'add', result: r });
