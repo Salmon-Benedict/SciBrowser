@@ -10,33 +10,46 @@ Design history and decisions: see "Sci Browser — outline.txt" and
 
 ## Build stage
 
-**Phase 1 (MVP), in progress.** One hardcoded project/issue: `sympy/sympy` #31365.
-No allowlist UI, no multi-project list yet — see the plan doc for what's deferred.
+**Phase 1+ (past MVP), working.** Six panes: Projects, Search, Problems, Problem
+Details, Solutions, Solution Details.
 
 Implemented:
-- Issue pane (Explorer sidebar → "Sci Browser: Issues") showing the hardcoded issue,
-  pulled live via `gh`.
-- Triage command: headless `claude -p` call scores difficulty 1-5 with a rationale.
-- Propose Solution command: creates a git worktree + branch for the issue, opens an
-  integrated terminal there, and starts a real interactive `claude` session scoped to
-  that worktree (full tool access — this *is* a real Claude Code session, not a
-  simulated one).
-- Verification checkbox on the issue's tree item.
-- Send to PR command: gated on that checkbox; pushes the branch and runs
+- **Projects** pane: a persisted (`globalState`), checkbox-driven allowlist. Seeded
+  with `sympy/sympy`. Toggling a checkbox includes/excludes that project's issues from
+  the Problems pane. Inline trash icon removes a project.
+- **Search** pane: interactive webview — search GitHub repos (`gh search repos`), get
+  a short Claude-written fit note per result (`validateProject`), add to the allowlist.
+- **Problems** pane: pulls open issues (`gh issue list`) from every active project,
+  each with a Claude-assigned 1-5 difficulty score. Labels/descriptions are truncated
+  to 5 words for scannability; full text is in Problem Details or the big-pane "Open"
+  action.
+- **Solutions** pane, scoped per-problem: candidates from three sources — Claude's own
+  auto-batch, one more on request with optional steering, or the user's own write-up
+  via a scratch doc. A checkbox per solution gates "Send to PR".
+- Work on Solution: creates a git worktree + branch for the issue, opens an integrated
+  terminal there, and starts a real interactive `claude` session scoped to that
+  worktree (full tool access — this *is* a real Claude Code session).
+- Send to PR: gated on the verification checkbox; pushes the branch and runs
   `gh pr create`.
+- `gh`/`git`/`claude` are resolved by absolute path (`binResolver.ts`) rather than bare
+  PATH lookup, since a GUI-launched VS Code doesn't inherit a login shell's PATH.
 
-Not yet done / needs hands-on testing in a real Extension Development Host:
-- Confirm the embedded-terminal flow (worktree creation, `claude` launch, checkbox
-  gating, PR push) actually behaves as expected end to end.
-- Everything under "Deferred to v2+" in the plan doc.
+Design history: see "Sci Browser — outline.txt" and "Sci Browser — plan.md" in
+`~/Documents/CS2/Science projects/` — both predate the Projects/Search panes and the
+per-problem solutions scoping, so treat this README as the current source of truth
+for what's actually built.
 
 ## Running it
 
 ```
 npm install
-npm run compile
+npm run package
 ```
 
-Then press F5 in VS Code (or Run → Start Debugging) to launch an Extension
-Development Host with Sci Browser loaded. Requires `gh` (authenticated) and `claude`
-on PATH.
+Produces an installable `sci-browser-<version>.vsix`. In VS Code: Extensions view →
+"..." → "Install from VSIX...". Requires `gh` (authenticated) and `claude` to be
+installed somewhere findable by `binResolver.ts` (PATH, or one of the common install
+dirs it checks).
+
+For dev-loop iteration instead: `npm run compile`, then F5 in VS Code (or Run → Start
+Debugging) for an Extension Development Host.

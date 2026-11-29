@@ -6,11 +6,19 @@ import * as crypto from 'crypto';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
 
-import { fetchIssue } from './githubClient';
-import { triageIssue, proposeSolutions, proposeOneSolution, CLAUDE_BIN } from './claudeClient';
-import { Problem, Solution } from './models';
+import { fetchIssue, fetchOpenIssues, searchRepos } from './githubClient';
+import {
+  triageIssue,
+  proposeSolutions,
+  proposeOneSolution,
+  validateProject,
+  CLAUDE_BIN
+} from './claudeClient';
+import { Problem, Solution, ProjectEntry, RepoSearchResult } from './models';
 import { ProblemsSummaryProvider, ProblemItem } from './problemsProvider';
 import { SolutionsSummaryProvider, SolutionItem } from './solutionsProvider';
+import { ProjectsProvider, ProjectItem } from './projectsProvider';
+import { SearchViewProvider } from './searchView';
 import { DetailsViewProvider, openBigDetailsPane } from './detailsView';
 import { resolveBin } from './binResolver';
 
@@ -18,10 +26,19 @@ const execFileAsync = promisify(execFile);
 const GH_BIN = resolveBin('gh');
 const GIT_BIN = resolveBin('git');
 
-// MVP: one hardcoded project/issue. See "Sci Browser — plan.md" for the phased
-// plan to generalize this into a real allowlist + multi-issue pull.
-const REPO = 'sympy/sympy';
-const ISSUE_NUMBER = 31365;
+const PROJECTS_KEY = 'sciBrowser.projects';
+// Seed allowlist: just the project/issue this MVP was built and validated
+// against. "Sci Browser — plan.md" has the full plan for growing this list.
+const DEFAULT_PROJECTS: ProjectEntry[] = [
+  { repo: 'sympy/sympy', description: 'Symbolic mathematics library', active: true }
+];
+// Kept pinned/merged into sympy/sympy's issue list so earlier manual testing
+// against this specific issue stays reachable even as the list grows.
+const PINNED_SYMPY_ISSUE = 31365;
+
+function problemKey(p: Problem): string {
+  return `${p.repo}#${p.number}`;
+}
 
 export function activate(context: vscode.ExtensionContext): void {
   const output = vscode.window.createOutputChannel('Sci Browser');
@@ -34,17 +51,42 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.window.showErrorMessage(`Sci Browser: ${prefix} — ${String(err)}`);
   }
 
+  const projectsProvider = new ProjectsProvider();
   const problemsProvider = new ProblemsSummaryProvider();
   const problemDetails = new DetailsViewProvider();
   const solutionsProvider = new SolutionsSummaryProvider();
   const solutionDetails = new DetailsViewProvider();
 
-  let currentProblem: Problem | undefined;
-  let currentSolutions: Solution[] = [];
+  let selectedProblem: Problem | undefined;
+  const solutionsByProblem = new Map<string, Solution[]>();
   // Draft solutions the user is writing themselves, keyed by the untitled
   // document's URI, until they run "Submit My Solution".
   const pendingOwnDrafts = new Map<string, { title: string; summary: string }>();
 
+  function getProjects(): ProjectEntry[] {
+    return context.globalState.get<ProjectEntry[]>(PROJECTS_KEY, DEFAULT_PROJECTS);
+  }
+
+  async function saveProjects(projects: ProjectEntry[]): Promise<void> {
+    await context.globalState.update(PROJECTS_KEY, projects);
+    projectsProvider.setProjects(projects);
+  }
+
+  function solutionsFor(problem: Problem): Solution[] {
+    return solutionsByProblem.get(problemKey(problem)) ?? [];
+  }
+
+  function addSolutions(problem: Problem, newOnes: Solution[]): void {
+    const updated = solutionsFor(problem).concat(newOnes);
+    solutionsByProblem.set(problemKey(problem), updated);
+    if (selectedProblem && problemKey(selectedProblem) === problemKey(problem)) {
+      solutionsProvider.setSolutions(updated);
+    }
+  }
+
+  const projectsView = vscode.window.createTreeView('sciBrowserProjects', {
+    treeDataProvider: projectsProvider
+  });
   const problemsView = vscode.window.createTreeView('sciBrowserProblemsSummary', {
     treeDataProvider: problemsProvider
   });
@@ -52,20 +94,53 @@ export function activate(context: vscode.ExtensionContext): void {
     treeDataProvider: solutionsProvider
   });
 
+  const searchView = new SearchViewProvider(
+    query => searchRepos(query),
+    async (result: RepoSearchResult) => {
+      const projects = getProjects();
+      if (projects.some(p => p.repo === result.fullName)) {
+        throw new Error('Already in the project list.');
+      }
+      let description = result.description || '(no description)';
+      try {
+        const validation = await validateProject(result.fullName, result.description);
+        description = validation.note;
+      } catch (err) {
+        output.appendLine(`validateProject failed for ${result.fullName}: ${String(err)}`);
+      }
+      const updated = projects.concat([{ repo: result.fullName, description, active: true }]);
+      await saveProjects(updated);
+      await refreshProblems();
+    }
+  );
+
   context.subscriptions.push(
+    projectsView,
     problemsView,
     solutionsView,
+    vscode.window.registerWebviewViewProvider('sciBrowserSearch', searchView),
     vscode.window.registerWebviewViewProvider('sciBrowserProblemDetails', problemDetails),
     vscode.window.registerWebviewViewProvider('sciBrowserSolutionDetails', solutionDetails)
   );
 
+  projectsProvider.setProjects(getProjects());
   problemDetails.clear();
   solutionDetails.clear();
+
+  projectsView.onDidChangeCheckboxState(e => {
+    for (const [item, state] of e.items) {
+      projectsProvider.setActive(item.project.repo, state === vscode.TreeItemCheckboxState.Checked);
+    }
+    void saveProjects(projectsProvider.getProjects()).then(() => refreshProblems());
+  });
 
   problemsView.onDidChangeSelection(e => {
     const item = e.selection[0];
     if (item) {
-      problemDetails.show(`#${item.problem.number}: ${item.problem.title}`, item.problem.body);
+      selectedProblem = item.problem;
+      problemDetails.show(`${item.problem.repo} #${item.problem.number}: ${item.problem.title}`, item.problem.body);
+      solutionsProvider.setSolutions(solutionsFor(item.problem));
+      solutionDetails.clear();
     }
   });
 
@@ -86,19 +161,64 @@ export function activate(context: vscode.ExtensionContext): void {
   });
 
   async function refreshProblems(): Promise<void> {
-    const problem = await fetchIssue(REPO, ISSUE_NUMBER);
-    if (currentProblem) {
-      // preserve any existing triage result across a refresh
-      problem.difficulty = currentProblem.difficulty;
-      problem.rationale = currentProblem.rationale;
+    const activeProjects = getProjects().filter(p => p.active);
+    const problemLists = await Promise.all(
+      activeProjects.map(async p => {
+        const issues = await fetchOpenIssues(p.repo);
+        if (p.repo === 'sympy/sympy' && !issues.some(i => i.number === PINNED_SYMPY_ISSUE)) {
+          try {
+            issues.unshift(await fetchIssue(p.repo, PINNED_SYMPY_ISSUE));
+          } catch (err) {
+            output.appendLine(`Failed to fetch pinned sympy issue: ${String(err)}`);
+          }
+        }
+        return issues;
+      })
+    );
+
+    const problems = problemLists.flat();
+    // preserve any existing triage result across a refresh
+    for (const problem of problems) {
+      const existing = problemsProvider.getItems().find(i => problemKey(i.problem) === problemKey(problem));
+      if (existing) {
+        problem.difficulty = existing.problem.difficulty;
+        problem.rationale = existing.problem.rationale;
+      }
     }
-    currentProblem = problem;
-    problemsProvider.setProblems([problem]);
-    problemDetails.show(`#${problem.number}: ${problem.title}`, problem.body);
+
+    problemsProvider.setProblems(problems);
+
+    if (selectedProblem) {
+      const stillThere = problems.find(p => problemKey(p) === problemKey(selectedProblem!));
+      if (stillThere) {
+        selectedProblem = stillThere;
+        problemDetails.show(`${stillThere.repo} #${stillThere.number}: ${stillThere.title}`, stillThere.body);
+        return;
+      }
+    }
+
+    const first = problems[0];
+    selectedProblem = first;
+    if (first) {
+      problemDetails.show(`${first.repo} #${first.number}: ${first.title}`, first.body);
+      solutionsProvider.setSolutions(solutionsFor(first));
+    } else {
+      problemDetails.clear();
+      solutionsProvider.setSolutions([]);
+    }
   }
 
   context.subscriptions.push(
     vscode.commands.registerCommand('sciBrowser.refreshProblems', async () => {
+      await refreshProblems();
+    }),
+
+    vscode.commands.registerCommand('sciBrowser.removeProject', async (item?: ProjectItem) => {
+      if (!item) {
+        return;
+      }
+      const remaining = getProjects().filter(p => p.repo !== item.project.repo);
+      await saveProjects(remaining);
       await refreshProblems();
     }),
 
@@ -107,15 +227,15 @@ export function activate(context: vscode.ExtensionContext): void {
     // default singleClick, set to doubleClick for literal double-click-to-
     // open). Also reachable via the inline "Open" icon on each row.
     vscode.commands.registerCommand('sciBrowser.openProblemBig', (item?: ProblemItem) => {
-      const problem = item?.problem ?? currentProblem;
+      const problem = item?.problem ?? selectedProblem;
       if (!problem) {
         return;
       }
-      openBigDetailsPane(`#${problem.number}: ${problem.title}`, problem.body);
+      openBigDetailsPane(`${problem.repo} #${problem.number}: ${problem.title}`, problem.body);
     }),
 
     vscode.commands.registerCommand('sciBrowser.openSolutionBig', (item?: SolutionItem) => {
-      const solution = item?.solution ?? currentSolutions[0];
+      const solution = item?.solution ?? (selectedProblem && solutionsFor(selectedProblem)[0]);
       if (!solution) {
         return;
       }
@@ -123,7 +243,7 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
 
     vscode.commands.registerCommand('sciBrowser.triageProblem', async (item?: ProblemItem) => {
-      const problem = item?.problem ?? currentProblem;
+      const problem = item?.problem ?? selectedProblem;
       if (!problem) {
         return;
       }
@@ -132,7 +252,6 @@ export function activate(context: vscode.ExtensionContext): void {
         const triage = await triageIssue(`${problem.title}\n\n${problem.body}`);
         problem.difficulty = triage.difficulty;
         problem.rationale = triage.rationale;
-        currentProblem = problem;
         problemsProvider.updateProblem(problem);
       } catch (err) {
         reportError('triage failed', err);
@@ -140,7 +259,7 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
 
     vscode.commands.registerCommand('sciBrowser.proposeSolutions', async (item?: ProblemItem) => {
-      const problem = item?.problem ?? currentProblem;
+      const problem = item?.problem ?? selectedProblem;
       if (!problem) {
         return;
       }
@@ -155,8 +274,7 @@ export function activate(context: vscode.ExtensionContext): void {
           verified: false,
           source: 'auto'
         }));
-        currentSolutions = currentSolutions.concat(newOnes);
-        solutionsProvider.setSolutions(currentSolutions);
+        addSolutions(problem, newOnes);
         solutionDetails.show(newOnes[0].title, newOnes[0].details);
       } catch (err) {
         reportError('propose solutions failed', err);
@@ -164,7 +282,7 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
 
     vscode.commands.registerCommand('sciBrowser.askClaudeForSolution', async (item?: ProblemItem) => {
-      const problem = item?.problem ?? currentProblem;
+      const problem = item?.problem ?? selectedProblem;
       if (!problem) {
         return;
       }
@@ -186,8 +304,7 @@ export function activate(context: vscode.ExtensionContext): void {
           verified: false,
           source: 'asked'
         };
-        currentSolutions = currentSolutions.concat([newOne]);
-        solutionsProvider.setSolutions(currentSolutions);
+        addSolutions(problem, [newOne]);
         solutionDetails.show(newOne.title, newOne.details);
       } catch (err) {
         reportError('ask Claude for a solution failed', err);
@@ -195,6 +312,9 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
 
     vscode.commands.registerCommand('sciBrowser.addOwnSolution', async () => {
+      if (!selectedProblem) {
+        return;
+      }
       const title = await vscode.window.showInputBox({
         prompt: 'Title for your solution',
         ignoreFocusOut: true
@@ -227,7 +347,7 @@ export function activate(context: vscode.ExtensionContext): void {
       const editor = vscode.window.activeTextEditor;
       const key = editor?.document.uri.toString();
       const draft = key ? pendingOwnDrafts.get(key) : undefined;
-      if (!editor || !draft) {
+      if (!editor || !draft || !selectedProblem) {
         vscode.window.showErrorMessage(
           'Sci Browser: no pending solution draft in the active editor. Run "Add My Own Solution" first.'
         );
@@ -243,28 +363,29 @@ export function activate(context: vscode.ExtensionContext): void {
         verified: false,
         source: 'user'
       };
-      currentSolutions = currentSolutions.concat([newOne]);
-      solutionsProvider.setSolutions(currentSolutions);
+      addSolutions(selectedProblem, [newOne]);
       solutionDetails.show(newOne.title, newOne.details);
       pendingOwnDrafts.delete(key!);
       vscode.window.showInformationMessage(`Sci Browser: added your solution "${draft.title}".`);
     }),
 
     vscode.commands.registerCommand('sciBrowser.workOnSolution', async (item?: SolutionItem) => {
-      const solution = item?.solution ?? currentSolutions[0];
-      if (!currentProblem || !solution) {
+      const problem = selectedProblem;
+      const solution = item?.solution ?? (problem && solutionsFor(problem)[0]);
+      if (!problem || !solution) {
         return;
       }
       try {
-        await workOnSolution(currentProblem, solution);
+        await workOnSolution(problem, solution);
       } catch (err) {
         reportError('work on solution failed', err);
       }
     }),
 
     vscode.commands.registerCommand('sciBrowser.sendToPR', async (item?: SolutionItem) => {
-      const solution = item?.solution ?? currentSolutions.find(s => s.verified);
-      if (!currentProblem || !solution) {
+      const problem = selectedProblem;
+      const solution = item?.solution ?? (problem && solutionsFor(problem).find(s => s.verified));
+      if (!problem || !solution) {
         return;
       }
       if (!solution.verified) {
@@ -274,14 +395,14 @@ export function activate(context: vscode.ExtensionContext): void {
         return;
       }
       try {
-        await sendToPR(currentProblem, solution);
+        await sendToPR(problem, solution);
       } catch (err) {
         reportError('send to PR failed', err);
       }
     })
   );
 
-  refreshProblems().catch(err => reportError('failed to load problem', err));
+  refreshProblems().catch(err => reportError('failed to load problems', err));
 }
 
 function cacheDir(): string {
@@ -306,8 +427,8 @@ async function ensureBaseClone(repo: string): Promise<string> {
 }
 
 async function workOnSolution(problem: Problem, solution: Solution): Promise<void> {
-  const base = await ensureBaseClone(REPO);
-  const wt = worktreePath(REPO, problem.number);
+  const base = await ensureBaseClone(problem.repo);
+  const wt = worktreePath(problem.repo, problem.number);
   const branch = `sci-browser/issue-${problem.number}`;
 
   if (!fs.existsSync(wt)) {
@@ -321,12 +442,12 @@ async function workOnSolution(problem: Problem, solution: Solution): Promise<voi
   const briefFile = path.join(wt, '.sci-browser-brief.md');
   await fs.promises.writeFile(
     briefFile,
-    `# ${REPO} issue #${problem.number}\n\n${problem.title}\n\n${problem.body}\n\n` +
+    `# ${problem.repo} issue #${problem.number}\n\n${problem.title}\n\n${problem.body}\n\n` +
       `## Chosen solution: ${solution.title}\n\n${solution.summary}\n\n${solution.details}\n`
   );
 
   const terminal = vscode.window.createTerminal({
-    name: `Sci Browser: issue #${problem.number}`,
+    name: `Sci Browser: ${problem.repo}#${problem.number}`,
     cwd: wt
   });
   terminal.show();
@@ -337,7 +458,7 @@ async function workOnSolution(problem: Problem, solution: Solution): Promise<voi
 }
 
 async function sendToPR(problem: Problem, solution: Solution): Promise<void> {
-  const wt = worktreePath(REPO, problem.number);
+  const wt = worktreePath(problem.repo, problem.number);
   const branch = `sci-browser/issue-${problem.number}`;
 
   if (!fs.existsSync(wt)) {
@@ -349,7 +470,7 @@ async function sendToPR(problem: Problem, solution: Solution): Promise<void> {
     GH_BIN,
     [
       'pr', 'create',
-      '--repo', REPO,
+      '--repo', problem.repo,
       '--title', `Fix #${problem.number}: ${solution.title}`,
       '--body', `Fixes #${problem.number}.\n\n${solution.summary}\n\nProposed and verified via Sci Browser.`,
       '--head', branch
@@ -357,7 +478,7 @@ async function sendToPR(problem: Problem, solution: Solution): Promise<void> {
     { cwd: wt }
   );
 
-  vscode.window.showInformationMessage(`Sci Browser: PR opened for issue #${problem.number}.`);
+  vscode.window.showInformationMessage(`Sci Browser: PR opened for ${problem.repo}#${problem.number}.`);
 }
 
 export function deactivate(): void {}

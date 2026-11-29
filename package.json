@@ -2,7 +2,7 @@
   "name": "sci-browser",
   "displayName": "Sci Browser",
   "description": "Triage, fix, and PR open-source scientific-software issues with Claude Code",
-  "version": "0.0.2",
+  "version": "0.1.0",
   "publisher": "stewart-breier",
   "repository": {
     "type": "git",
@@ -29,6 +29,15 @@
     "views": {
       "sciBrowser": [
         {
+          "id": "sciBrowserProjects",
+          "name": "Projects"
+        },
+        {
+          "id": "sciBrowserSearch",
+          "name": "Search",
+          "type": "webview"
+        },
+        {
           "id": "sciBrowserProblemsSummary",
           "name": "Problems"
         },
@@ -53,6 +62,11 @@
         "command": "sciBrowser.refreshProblems",
         "title": "Sci Browser: Refresh Problems",
         "icon": "$(refresh)"
+      },
+      {
+        "command": "sciBrowser.removeProject",
+        "title": "Sci Browser: Remove Project",
+        "icon": "$(trash)"
       },
       {
         "command": "sciBrowser.openProblemBig",
@@ -95,6 +109,7 @@
     ],
     "menus": {
       "view/item/context": [
+        { "command": "sciBrowser.removeProject", "when": "view == sciBrowserProjects", "group": "inline" },
         { "command": "sciBrowser.openProblemBig", "when": "view == sciBrowserProblemsSummary", "group": "inline" },
         { "command": "sciBrowser.triageProblem", "when": "view == sciBrowserProblemsSummary" },
         { "command": "sciBrowser.proposeSolutions", "when": "view == sciBrowserProblemsSummary" },
